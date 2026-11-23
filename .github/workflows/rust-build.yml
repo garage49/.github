@@ -56,6 +56,10 @@ on:
         description: directory the prebuild produces, handed to every build, test and docker job
         type: string
         default: ''
+      test-packages:
+        description: Debian packages apt-installed in the Linux test container before cargo test (tools the tests run, e.g. poppler-utils); space-separated
+        type: string
+        default: ''
       test:
         description: run cargo test --workspace on Linux
         type: boolean
@@ -162,6 +166,9 @@ jobs:
       - if: inputs.prebuild != ''
         uses: actions/download-artifact@v4
         with: { name: prebuild, path: '${{ inputs.prebuild-path }}' }
+      - if: inputs.test-packages != ''
+        env: { PKGS: '${{ inputs.test-packages }}' }
+        run: apt-get update && apt-get install -y --no-install-recommends $PKGS
       - run: cargo test --workspace --locked
         working-directory: ${{ inputs.path }}
       - if: inputs.clippy

@@ -182,6 +182,10 @@ jobs:
       targets: '["linux-x86_64","macos-aarch64","macos-x86_64"]'
 ```
 
+Tools the tests run (not build dependencies) come from Debian packages named in `test-packages`
+(for example `poppler-utils`): they are apt-installed into the test container only, never into the build or
+the image. An image that needs the same tools at run time installs them in its own Dockerfile.
+
 A Rust **library** passes `targets: '[]'`: the version check and tests run (plus `clippy: true` for a
 clippy gate), and no binaries or release assets are built.
 
