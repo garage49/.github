@@ -86,6 +86,8 @@ installer fetching one asset verifies) and one `SHA256SUMS` listing them all.
 
 ## npm packages
 
+- The workspace root (root `package.json` with the version, `pnpm-lock.yaml`) is the repository root or
+  the directory given as `path`, as for Rust and Go.
 - Built **once** per run: install (`pnpm install --frozen-lockfile`), the repository's checks, then
   the build's version is stamped into every workspace package and the published packages are packed.
   Those exact tarballs are the workflow artifact, what the container installs (copied into

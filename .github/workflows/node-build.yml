@@ -8,6 +8,8 @@
 #       uses: garage49/.github/.github/workflows/node-build.yml@main
 #       with: { packages: '["packages/core","packages/cli"]', checks: 'pnpm check && pnpm test' }
 #
+# `path` is the workspace root (package.json with the version, pnpm-lock.yaml), '.' by default; `packages`,
+# `checks` and the version check are relative to it, `docker-context` stays relative to the repository.
 # One build per run: install, checks, stamp the version into every workspace package, pack the
 # listed packages once. Those exact tarballs are what the container installs and what a release
 # publishes; nothing is compiled twice.
@@ -20,6 +22,10 @@ name: node-build
 on:
   workflow_call:
     inputs:
+      path:
+        description: directory holding the workspace root package.json and pnpm-lock.yaml
+        type: string
+        default: '.'
       packages:
         description: JSON list of package directories to pack and publish, in publish order (dependencies first)
         type: string
@@ -63,11 +69,12 @@ jobs:
         with: { fetch-depth: 0 }
       - id: d
         env: { PACKAGES: '${{ inputs.packages }}' }
+        working-directory: ${{ inputs.path }}
         run: |
           v=$(jq -r .version package.json)
           for p in $(echo "$PACKAGES" | jq -r '.[]'); do
             w=$(jq -r .version "$p/package.json")
-            [ "$w" = "$v" ] || { echo "::error::$p/package.json says $w, the root says $v; they must match"; exit 1; }
+            [ "$w" = "$v" ] || { echo "::error::$p/package.json says $w, the workspace root says $v; they must match"; exit 1; }
           done
           echo "declared=$v" >>"$GITHUB_OUTPUT"
       - id: v
@@ -78,6 +85,8 @@ jobs:
     needs: version
     runs-on: ${{ (github.event_name == 'pull_request' && !github.event.repository.private) && 'ubuntu-latest' || fromJSON('["self-hosted","linux-build"]') }}
     container: node:24-bookworm
+    defaults:
+      run: { working-directory: '${{ inputs.path }}' }
     steps:
       - uses: actions/checkout@v4
       - run: corepack enable && pnpm install --frozen-lockfile
