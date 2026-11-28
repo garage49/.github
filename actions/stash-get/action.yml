@@ -11,6 +11,7 @@ runs:
   using: composite
   steps:
     - id: get
+      if: runner.os != 'Windows'
       shell: bash
       env: { NAME: '${{ inputs.name }}', PATTERN: '${{ inputs.pattern }}', DEST: '${{ inputs.path }}', LIB: '${{ github.action_path }}/../stash-lib.sh' }
       run: |
@@ -29,9 +30,36 @@ runs:
           tar -C "$DEST" -xzf "$tgz"; n=$((n+1)); echo "stash: got ${k#"$prefix"}"
         done
         if [ "$n" = 0 ]; then echo "found=false" >> "$GITHUB_OUTPUT"; echo "stash: not in the internal store, trying GitHub artifacts"; else echo "found=true" >> "$GITHUB_OUTPUT"; fi
-    - if: steps.get.outputs.found != 'true' && inputs.pattern == ''
+    - id: get-win   # Windows runners have no bash: the same with tar.exe and curl.exe
+      if: runner.os == 'Windows'
+      shell: powershell
+      env: { NAME: '${{ inputs.name }}', PATTERN: '${{ inputs.pattern }}', DEST: '${{ inputs.path }}' }
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if (-not ($env:INTERNAL_STASH_URL -and $env:INTERNAL_STASH_BUCKET -and $env:INTERNAL_STASH_KEY_ID -and $env:INTERNAL_STASH_SECRET)) {
+          "found=false" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT; "stash: no internal store on this runner, using GitHub artifacts"; exit 0 }
+        $base = "$($env:INTERNAL_STASH_URL.TrimEnd('/'))/$($env:INTERNAL_STASH_BUCKET)"
+        $auth = @('--aws-sigv4', 'aws:amz:garage:s3', '--user', "$($env:INTERNAL_STASH_KEY_ID):$($env:INTERNAL_STASH_SECRET)")
+        $prefix = "$($env:GITHUB_REPOSITORY)/$($env:GITHUB_RUN_ID)/"
+        if ($env:PATTERN) {
+          $want = [uri]::EscapeDataString($prefix + $env:PATTERN.TrimEnd('*'))
+          $xml = curl.exe -sS --fail @auth "$base/?list-type=2&prefix=$want"
+          $keys = [regex]::Matches(($xml -join ''), '<Key>([^<]*)</Key>') | ForEach-Object { $_.Groups[1].Value }
+        } else { $keys = @($prefix + $env:NAME + '.tgz') }
+        New-Item -ItemType Directory -Force -Path $env:DEST | Out-Null
+        $n = 0; $tgz = [System.IO.Path]::GetTempFileName()
+        try {
+          foreach ($k in $keys) {
+            $code = curl.exe -sS @auth -o $tgz -w '%{http_code}' "$base/$k"
+            if ($code -ne '200') { continue }
+            tar.exe -C $env:DEST -xzf $tgz; if ($LASTEXITCODE) { throw "tar failed" }
+            $n++; "stash: got $($k.Substring($prefix.Length))"
+          }
+        } finally { Remove-Item $tgz -Force -ErrorAction SilentlyContinue }
+        if ($n -eq 0) { "found=false" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT; "stash: not in the internal store, trying GitHub artifacts" } else { "found=true" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT }
+    - if: steps.get.outputs.found != 'true' && steps.get-win.outputs.found != 'true' && inputs.pattern == ''
       uses: actions/download-artifact@v4
       with: { name: '${{ inputs.name }}', path: '${{ inputs.path }}' }
-    - if: steps.get.outputs.found != 'true' && inputs.pattern != ''
+    - if: steps.get.outputs.found != 'true' && steps.get-win.outputs.found != 'true' && inputs.pattern != ''
       uses: actions/download-artifact@v4
       with: { pattern: '${{ inputs.pattern }}', path: '${{ inputs.path }}', merge-multiple: true }

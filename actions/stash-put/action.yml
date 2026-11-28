@@ -13,6 +13,7 @@ runs:
   using: composite
   steps:
     - id: put
+      if: runner.os != 'Windows'
       shell: bash
       env: { NAME: '${{ inputs.name }}', SRC: '${{ inputs.path }}', LIB: '${{ github.action_path }}/../stash-lib.sh' }
       run: |
@@ -27,6 +28,27 @@ runs:
         stash_curl --fail -T "$tgz" "$(stash_url "$(stash_prefix)$NAME.tgz")" -o /dev/null
         echo "stash: put $NAME ($(wc -c < "$tgz") bytes)"
         echo "internal=true" >> "$GITHUB_OUTPUT"
-    - if: steps.put.outputs.internal != 'true' || inputs.also-github == 'true'
+    - id: put-win   # Windows runners have no bash: the same with tar.exe and curl.exe
+      if: runner.os == 'Windows'
+      shell: powershell
+      env: { NAME: '${{ inputs.name }}', SRC: '${{ inputs.path }}' }
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if (-not ($env:INTERNAL_STASH_URL -and $env:INTERNAL_STASH_BUCKET -and $env:INTERNAL_STASH_KEY_ID -and $env:INTERNAL_STASH_SECRET)) {
+          "internal=false" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT; "stash: no internal store on this runner, using GitHub artifacts"; exit 0 }
+        $src = $env:SRC -replace '/\*$','' -replace '[/\\]$',''
+        if (Test-Path $src -PathType Container) { $root = $src; $what = '.' }
+        elseif (Test-Path $src -PathType Leaf) { $root = Split-Path $src -Parent; if (-not $root) { $root = '.' }; $what = Split-Path $src -Leaf }
+        else { "::warning::stash-put $($env:NAME): nothing at $($env:SRC)"; "internal=true" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT; exit 0 }
+        $tgz = [System.IO.Path]::GetTempFileName()
+        try {
+          tar.exe -C $root -czf $tgz $what; if ($LASTEXITCODE) { throw "tar failed" }
+          $url = "$($env:INTERNAL_STASH_URL.TrimEnd('/'))/$($env:INTERNAL_STASH_BUCKET)/$($env:GITHUB_REPOSITORY)/$($env:GITHUB_RUN_ID)/$($env:NAME).tgz"
+          curl.exe -sS --fail --retry 3 --retry-all-errors --aws-sigv4 "aws:amz:garage:s3" --user "$($env:INTERNAL_STASH_KEY_ID):$($env:INTERNAL_STASH_SECRET)" -T $tgz $url -o NUL
+          if ($LASTEXITCODE) { throw "upload failed" }
+          "stash: put $($env:NAME) ($((Get-Item $tgz).Length) bytes)"
+        } finally { Remove-Item $tgz -Force -ErrorAction SilentlyContinue }
+        "internal=true" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT
+    - if: (steps.put.outputs.internal != 'true' && steps.put-win.outputs.internal != 'true') || inputs.also-github == 'true'
       uses: actions/upload-artifact@v4
       with: { name: '${{ inputs.name }}', path: '${{ inputs.path }}', retention-days: 1, include-hidden-files: true }
