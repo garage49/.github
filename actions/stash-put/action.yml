@@ -44,7 +44,7 @@ runs:
         try {
           tar.exe -C $root -czf $tgz $what; if ($LASTEXITCODE) { throw "tar failed" }
           $url = "$($env:INTERNAL_STASH_URL.TrimEnd('/'))/$($env:INTERNAL_STASH_BUCKET)/$($env:GITHUB_REPOSITORY)/$($env:GITHUB_RUN_ID)/$($env:NAME).tgz"
-          curl.exe -sS --fail --retry 3 --retry-all-errors --aws-sigv4 "aws:amz:garage:s3" --user "$($env:INTERNAL_STASH_KEY_ID):$($env:INTERNAL_STASH_SECRET)" -T $tgz $url -o NUL
+          curl.exe -sS --fail --retry 3 --retry-all-errors --aws-sigv4 "aws:amz:garage:s3" --user "$($env:INTERNAL_STASH_KEY_ID):$($env:INTERNAL_STASH_SECRET)" -H "x-amz-content-sha256: UNSIGNED-PAYLOAD" -T $tgz $url -o NUL
           if ($LASTEXITCODE) { throw "upload failed" }
           "stash: put $($env:NAME) ($((Get-Item $tgz).Length) bytes)"
         } finally { Remove-Item $tgz -Force -ErrorAction SilentlyContinue }

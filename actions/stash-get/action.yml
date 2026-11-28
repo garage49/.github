@@ -39,7 +39,7 @@ runs:
         if (-not ($env:INTERNAL_STASH_URL -and $env:INTERNAL_STASH_BUCKET -and $env:INTERNAL_STASH_KEY_ID -and $env:INTERNAL_STASH_SECRET)) {
           "found=false" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT; "stash: no internal store on this runner, using GitHub artifacts"; exit 0 }
         $base = "$($env:INTERNAL_STASH_URL.TrimEnd('/'))/$($env:INTERNAL_STASH_BUCKET)"
-        $auth = @('--aws-sigv4', 'aws:amz:garage:s3', '--user', "$($env:INTERNAL_STASH_KEY_ID):$($env:INTERNAL_STASH_SECRET)")
+        $auth = @('--aws-sigv4', 'aws:amz:garage:s3', '--user', "$($env:INTERNAL_STASH_KEY_ID):$($env:INTERNAL_STASH_SECRET)", '-H', 'x-amz-content-sha256: UNSIGNED-PAYLOAD')
         $prefix = "$($env:GITHUB_REPOSITORY)/$($env:GITHUB_RUN_ID)/"
         if ($env:PATTERN) {
           $want = [uri]::EscapeDataString($prefix + $env:PATTERN.TrimEnd('*'))
