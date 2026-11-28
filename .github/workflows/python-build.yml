@@ -124,7 +124,7 @@ jobs:
           pip download -q --only-binary=:all: --dest "$out/wheels" "$wheel"
           ls -l "$out/wheels"
       - uses: actions/upload-artifact@v4
-        with: { name: python-wheels, path: py-dist/, retention-days: 7 }
+        with: { name: python-wheels, path: py-dist/, retention-days: 1 }
 
   docker:
     needs: [version, build]

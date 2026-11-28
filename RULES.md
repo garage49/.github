@@ -49,7 +49,7 @@ public. A private repository that needs neither stays under `dirty49374`.
 
 | Event | Does | Publishes |
 |---|---|---|
-| push to `main` | test + build every target | workflow artifacts (7 days), snapshot docker image if the repo has one |
+| push to `main` | test + build every target | workflow artifacts (1 day: the hand-over between the run's jobs; the organization's artifact storage is small), snapshot docker image if the repo has one |
 | pull request | test + build | nothing |
 | tag `vX.Y.Z` | test + build | GitHub Release assets, release docker image, package (npm …) |
 

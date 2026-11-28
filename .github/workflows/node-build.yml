@@ -106,7 +106,7 @@ jobs:
           for p in $dirs; do node -p "require('./$p/package.json').name"; done > "$GITHUB_WORKSPACE/npm-dist/PUBLISH_ORDER"
           ls -l "$GITHUB_WORKSPACE/npm-dist"
       - uses: actions/upload-artifact@v4
-        with: { name: npm-packages, path: npm-dist/, retention-days: 7 }
+        with: { name: npm-packages, path: npm-dist/, retention-days: 1 }
 
   docker:
     needs: [version, build]
@@ -191,7 +191,7 @@ jobs:
             [ -n "$ok" ] || echo "::warning::$name@$V was accepted by the registry but is not served yet after 20 minutes; continuing"
           done < PUBLISH_ORDER
       - uses: actions/upload-artifact@v4
-        with: { name: npm-published, path: npm-dist/, retention-days: 7 }
+        with: { name: npm-published, path: npm-dist/, retention-days: 1 }
 
   release:
     needs: [version, publish]
