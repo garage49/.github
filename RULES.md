@@ -49,7 +49,7 @@ public. A private repository that needs neither stays under `dirty49374`.
 
 | Event | Does | Publishes |
 |---|---|---|
-| push to `main` | test + build every target | workflow artifacts (1 day: the hand-over between the run's jobs; the organization's artifact storage is small), snapshot docker image if the repo has one |
+| push to `main` | test + build every target | the run's files handed between its jobs (see "Artifacts"), snapshot docker image if the repo has one |
 | pull request | test + build | nothing |
 | tag `vX.Y.Z` | test + build | GitHub Release assets, release docker image, package (npm …) |
 
@@ -83,6 +83,21 @@ public. A private repository that needs neither stays under `dirty49374`.
 `<name>-<os>-<arch>[.exe]` with `os` in `linux | macos | windows` (never `darwin`; it matches Rust's
 `std::env::consts::OS`) and `arch` in `x86_64 | aarch64`. Every release carries `<asset>.sha256` beside each asset (what an
 installer fetching one asset verifies) and one `SHA256SUMS` listing them all.
+
+## Artifacts
+
+- Files go from one job of a run to a later job of the same run only through `actions/stash-put` and
+  `actions/stash-get` of this repository, never `actions/upload-artifact` or `download-artifact` directly.
+- On a farm runner they go to the farm's internal object store (S3 API), named by the runner's environment
+  (`INTERNAL_STASH_URL`, `INTERNAL_STASH_BUCKET`, `INTERNAL_STASH_KEY_ID`, `INTERNAL_STASH_SECRET`; a container job reads the
+  same from `$RUNNER_TEMP/.stash.env`, which the runner's job-started hook writes). Every object expires after one day.
+  Nothing internal is written here.
+- On a GitHub-hosted runner, or when a stash is not in the internal store, the actions use GitHub's artifact storage
+  instead (kept one day). `also-github: true` stores in both, for a later job on a GitHub-hosted runner (npmjs publishing
+  of a public repository). GitHub's artifact storage of the free organization is 500 MB in all, which is why the farm does
+  not use it.
+- A run's Artifacts list on GitHub therefore stays empty; released files are GitHub Release assets, images are in the
+  internal registry.
 
 ## npm packages
 

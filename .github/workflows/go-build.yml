@@ -154,11 +154,11 @@ jobs:
             mkdir -p "$GITHUB_WORKSPACE/docker-bin" && cp "$GITHUB_WORKSPACE/dist/$NAME-linux-x86_64" "$GITHUB_WORKSPACE/docker-bin/$bin"
           fi
           ls -l "$GITHUB_WORKSPACE/dist"
-      - uses: actions/upload-artifact@v4
-        with: { name: '${{ inputs.name }}-binaries', path: dist/*, retention-days: 1 }
+      - uses: garage49/.github/actions/stash-put@main
+        with: { name: '${{ inputs.name }}-binaries', path: dist/* }
       - if: inputs.docker-image != ''
-        uses: actions/upload-artifact@v4
-        with: { name: docker-bin, path: docker-bin/*, retention-days: 1 }
+        uses: garage49/.github/actions/stash-put@main
+        with: { name: docker-bin, path: docker-bin/* }
 
   docker:
     needs: [version, build]
@@ -168,7 +168,7 @@ jobs:
       CONTEXT: ${{ inputs.docker-context != '' && inputs.docker-context || inputs.path }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: garage49/.github/actions/stash-get@main
         with: { name: docker-bin, path: '${{ env.CONTEXT }}/docker-bin' }
       - env:
           NAME: ${{ inputs.docker-image }}
@@ -195,7 +195,7 @@ jobs:
     runs-on: [self-hosted, linux-build]
     concurrency: release-${{ github.ref }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: garage49/.github/actions/stash-get@main
         with: { name: '${{ inputs.name }}-binaries', path: dist }
       - uses: garage49/.github/actions/release@main
         with: { dir: dist, version: '${{ needs.version.outputs.version }}' }

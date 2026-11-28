@@ -92,8 +92,8 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/web-dist"
           tar -C "$OUT" -czf "$GITHUB_WORKSPACE/web-dist/${GITHUB_REPOSITORY#*/}-web-$V.tar.gz" .
           ls -l "$GITHUB_WORKSPACE/web-dist"
-      - uses: actions/upload-artifact@v4
-        with: { name: web-bundle, path: web-dist/, retention-days: 1 }
+      - uses: garage49/.github/actions/stash-put@main
+        with: { name: web-bundle, path: web-dist/ }
 
   docker:
     needs: [version, build]
@@ -101,7 +101,7 @@ jobs:
     runs-on: [self-hosted, linux-build]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: garage49/.github/actions/stash-get@main
         with: { name: web-bundle, path: web-dist }
       - env:
           NAME: ${{ inputs.docker-image }}
@@ -131,7 +131,7 @@ jobs:
     runs-on: [self-hosted, linux-build]
     concurrency: release-${{ github.ref }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: garage49/.github/actions/stash-get@main
         with: { name: web-bundle, path: web-dist }
       - uses: garage49/.github/actions/release@main
         with: { dir: web-dist, version: '${{ needs.version.outputs.version }}' }

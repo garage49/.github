@@ -153,8 +153,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: ${{ inputs.prebuild }}
-      - uses: actions/upload-artifact@v4
-        with: { name: prebuild, path: '${{ inputs.prebuild-path }}', retention-days: 1, include-hidden-files: true }
+      - uses: garage49/.github/actions/stash-put@main
+        with: { name: prebuild, path: '${{ inputs.prebuild-path }}' }
 
   test:
     needs: prebuild
@@ -164,7 +164,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - if: inputs.prebuild != ''
-        uses: actions/download-artifact@v4
+        uses: garage49/.github/actions/stash-get@main
         with: { name: prebuild, path: '${{ inputs.prebuild-path }}' }
       - if: inputs.test-packages != ''
         env: { PKGS: '${{ inputs.test-packages }}' }
@@ -183,7 +183,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - if: inputs.prebuild != ''
-        uses: actions/download-artifact@v4
+        uses: garage49/.github/actions/stash-get@main
         with: { name: prebuild, path: '${{ inputs.prebuild-path }}' }
       - env:
           EXTRA: '${{ inputs.docker-packages }}'
@@ -198,11 +198,11 @@ jobs:
           if [ -n "$IMAGE" ]; then
             mkdir -p "$GITHUB_WORKSPACE/docker-bin" && cp "target/release/$bin" $(for p in $extra; do echo "target/release/$p"; done) "$GITHUB_WORKSPACE/docker-bin/"
           fi
-      - uses: actions/upload-artifact@v4
-        with: { name: '${{ inputs.name }}-linux-x86_64', path: dist/*, retention-days: 1 }
+      - uses: garage49/.github/actions/stash-put@main
+        with: { name: '${{ inputs.name }}-linux-x86_64', path: dist/* }
       - if: inputs.docker-image != ''
-        uses: actions/upload-artifact@v4
-        with: { name: docker-bin, path: docker-bin/*, retention-days: 1 }
+        uses: garage49/.github/actions/stash-put@main
+        with: { name: docker-bin, path: docker-bin/* }
 
   native:
     needs: [version, prebuild]
@@ -214,7 +214,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - if: inputs.prebuild != ''
-        uses: actions/download-artifact@v4
+        uses: garage49/.github/actions/stash-get@main
         with: { name: prebuild, path: '${{ inputs.prebuild-path }}' }
       - if: runner.os != 'Windows'
         shell: bash
@@ -233,8 +233,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE/dist" | Out-Null
           Copy-Item "target/${{ matrix.triple }}/release/$bin.exe" "$env:GITHUB_WORKSPACE/dist/${{ inputs.name }}-${{ matrix.target }}.exe"
-      - uses: actions/upload-artifact@v4
-        with: { name: '${{ inputs.name }}-${{ matrix.target }}', path: dist/*, retention-days: 1 }
+      - uses: garage49/.github/actions/stash-put@main
+        with: { name: '${{ inputs.name }}-${{ matrix.target }}', path: dist/* }
 
   docker:
     needs: [version, test, linux]
@@ -243,9 +243,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - if: inputs.prebuild != ''
-        uses: actions/download-artifact@v4
+        uses: garage49/.github/actions/stash-get@main
         with: { name: prebuild, path: '${{ inputs.prebuild-path }}' }
-      - uses: actions/download-artifact@v4
+      - uses: garage49/.github/actions/stash-get@main
         with: { name: docker-bin, path: '${{ inputs.path }}/docker-bin' }
       - run: chmod +x "${{ inputs.path }}"/docker-bin/* && ls -l "${{ inputs.path }}/docker-bin"   # artifacts drop the exec bit
       - env:
@@ -305,7 +305,7 @@ jobs:
     runs-on: [self-hosted, linux-build]
     concurrency: release-${{ github.ref }}
     steps:
-      - uses: actions/download-artifact@v4
-        with: { path: dist, merge-multiple: true, pattern: '${{ inputs.name }}-*' }
+      - uses: garage49/.github/actions/stash-get@main
+        with: { pattern: '${{ inputs.name }}-*', path: dist }
       - uses: garage49/.github/actions/release@main
         with: { dir: dist, version: '${{ needs.version.outputs.version }}' }
