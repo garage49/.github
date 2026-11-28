@@ -1,0 +1,32 @@
+# Hands files to later jobs of the same run (garage49 RULES.md, "Artifacts"). On a farm runner the files go to the internal
+# object store, kept one day; elsewhere (a GitHub-hosted runner) they go to GitHub's artifact storage. `also-github` puts
+# them in both, for a later job that runs on a GitHub-hosted runner (npmjs trusted publishing).
+# path: a directory ("dir" or "dir/": its contents), "dir/*" (the same), or one file. A later stash-get with the same name
+# restores that content into its own path.
+name: stash-put
+description: garage49 stash upload (internal object store, GitHub artifact fallback)
+inputs:
+  name: { description: stash name, required: true }
+  path: { description: 'a directory, "dir/*" or a file', required: true }
+  also-github: { description: also upload as a GitHub artifact, default: 'false' }
+runs:
+  using: composite
+  steps:
+    - id: put
+      shell: bash
+      env: { NAME: '${{ inputs.name }}', SRC: '${{ inputs.path }}', LIB: '${{ github.action_path }}/../stash-lib.sh' }
+      run: |
+        set -euo pipefail
+        LIB=$(cygpath -u "$LIB" 2>/dev/null || printf %s "$LIB"); . "$LIB"
+        if ! stash_load; then echo "internal=false" >> "$GITHUB_OUTPUT"; echo "stash: no internal store on this runner, using GitHub artifacts"; exit 0; fi
+        src="${SRC%/\*}"; src="${src%/}"
+        if [ -d "$src" ]; then root="$src"; what=.; elif [ -f "$src" ]; then root=$(dirname "$src"); what=$(basename "$src")
+        else echo "::warning::stash-put $NAME: nothing at $SRC"; echo "internal=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+        tgz=$(mktemp); trap 'rm -f "$tgz"' EXIT
+        tar -C "$root" -czf "$tgz" "$what"
+        stash_curl --fail -T "$tgz" "$(stash_url "$(stash_prefix)$NAME.tgz")" -o /dev/null
+        echo "stash: put $NAME ($(wc -c < "$tgz") bytes)"
+        echo "internal=true" >> "$GITHUB_OUTPUT"
+    - if: steps.put.outputs.internal != 'true' || inputs.also-github == 'true'
+      uses: actions/upload-artifact@v4
+      with: { name: '${{ inputs.name }}', path: '${{ inputs.path }}', retention-days: 1, include-hidden-files: true }

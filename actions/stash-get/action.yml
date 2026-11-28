@@ -1,0 +1,37 @@
+# Restores what stash-put stored in an earlier job of the same run (garage49 RULES.md, "Artifacts"): from the internal
+# object store when this runner has it and the stash is there, otherwise from GitHub's artifact storage. `pattern` (a name
+# with one trailing *) restores every matching stash into the same path, as download-artifact's merge-multiple does.
+name: stash-get
+description: garage49 stash download (internal object store, GitHub artifact fallback)
+inputs:
+  name: { description: 'stash name (or use pattern)', default: '' }
+  pattern: { description: 'name prefix ending in *, all matches merged into path', default: '' }
+  path: { description: target directory, required: true }
+runs:
+  using: composite
+  steps:
+    - id: get
+      shell: bash
+      env: { NAME: '${{ inputs.name }}', PATTERN: '${{ inputs.pattern }}', DEST: '${{ inputs.path }}', LIB: '${{ github.action_path }}/../stash-lib.sh' }
+      run: |
+        set -euo pipefail
+        LIB=$(cygpath -u "$LIB" 2>/dev/null || printf %s "$LIB"); . "$LIB"
+        if ! stash_load; then echo "found=false" >> "$GITHUB_OUTPUT"; echo "stash: no internal store on this runner, using GitHub artifacts"; exit 0; fi
+        prefix=$(stash_prefix)
+        if [ -n "$PATTERN" ]; then
+          want="${PATTERN%\*}"
+          keys=$(stash_curl --fail "$(stash_url "")?list-type=2&prefix=$(printf '%s' "$prefix$want" | sed 's|/|%2F|g')" | grep -o '<Key>[^<]*</Key>' | sed 's|<Key>||; s|</Key>||' || true)
+        else keys="$prefix$NAME.tgz"; fi
+        mkdir -p "$DEST"; n=0; tgz=$(mktemp); trap 'rm -f "$tgz"' EXIT
+        for k in $keys; do
+          code=$(stash_curl -o "$tgz" -w '%{http_code}' "$(stash_url "$k")")
+          [ "$code" = 200 ] || continue
+          tar -C "$DEST" -xzf "$tgz"; n=$((n+1)); echo "stash: got ${k#"$prefix"}"
+        done
+        if [ "$n" = 0 ]; then echo "found=false" >> "$GITHUB_OUTPUT"; echo "stash: not in the internal store, trying GitHub artifacts"; else echo "found=true" >> "$GITHUB_OUTPUT"; fi
+    - if: steps.get.outputs.found != 'true' && inputs.pattern == ''
+      uses: actions/download-artifact@v4
+      with: { name: '${{ inputs.name }}', path: '${{ inputs.path }}' }
+    - if: steps.get.outputs.found != 'true' && inputs.pattern != ''
+      uses: actions/download-artifact@v4
+      with: { pattern: '${{ inputs.pattern }}', path: '${{ inputs.path }}', merge-multiple: true }
