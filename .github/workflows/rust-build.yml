@@ -11,8 +11,10 @@
 # main push -> test + build every target, workflow artifacts (snapshot version)
 # pull request -> test + build, nothing published
 # tag vX.Y.Z -> the same, then a GitHub Release with <name>-<os>-<arch> assets, <asset>.sha256 and SHA256SUMS
-# crates set -> on a release tag, cargo publish to crates.io with trusted publishing (OIDC, GitHub-hosted
-#   runner, no token; the crate must first be reserved by the Owner, build-chain's crates-bootstrap.sh)
+# crates set -> on a release tag, cargo publish in the listed order. Public repository: crates.io with trusted
+#   publishing (OIDC, GitHub-hosted runner, no token; the crate must first be reserved by the Owner, build-chain's
+#   crates-bootstrap.sh). Private repository: the internal Cargo registry, named garage49 in the repository's
+#   .cargo/config.toml, from build-linux (the farm machine's INTERNAL_CARGO_REGISTRY and its own publish credential).
 # targets '[]' -> a library: version check, test (and clippy) only; no binaries, no release assets
 # docker-image set -> image built on build-linux from <path>/Dockerfile, checked with docker-smoke if given, and
 #   pushed to the internal registry (the farm machine's environment variable INTERNAL_DOCKER_REGISTRY).
@@ -69,7 +71,7 @@ on:
         type: boolean
         default: false
       crates:
-        description: JSON list of crates to publish to crates.io on a release tag, in publish order (dependencies first); public repositories only
+        description: JSON list of crates to publish on a release tag, in publish order (dependencies first); public repository -> crates.io, private -> the internal registry garage49
         type: string
         default: '[]'
       docker-image:
@@ -268,32 +270,50 @@ jobs:
   crates:
     needs: [version, test]
     if: always() && inputs.crates != '[]' && needs.version.outputs.release == 'true' && (needs.test.result == 'success' || needs.test.result == 'skipped')
-    runs-on: ubuntu-latest   # crates.io trusted publishing needs GitHub's OIDC token
+    # public -> crates.io from a GitHub-hosted runner (trusted publishing needs GitHub's OIDC token);
+    # private -> the internal registry from the farm (credential: the farm machine's ~/.cargo/credentials.toml)
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted","linux-build"]') || 'ubuntu-latest' }}
     permissions: { contents: read, id-token: write }
     steps:
-      - if: github.event.repository.private
-        run: echo "::error::crates.io is public; a private repository has no crate registry yet (RULES.md)" && exit 1
       - uses: actions/checkout@v4
-      - uses: rust-lang/crates-io-auth-action@v1
+      - if: ${{ !github.event.repository.private }}
+        uses: rust-lang/crates-io-auth-action@v1
         id: auth
       - env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          PRIVATE: ${{ github.event.repository.private }}
           CRATES: '${{ inputs.crates }}'
           V: ${{ needs.version.outputs.version }}
           UA: garage49-build (github.com/garage49/.github)
         working-directory: ${{ inputs.path }}
         run: |
           set -euo pipefail
-          for c in $(echo "$CRATES" | jq -r '.[]'); do
-            if curl -fsS -A "$UA" "https://crates.io/api/v1/crates/$c/$V" >/dev/null 2>&1; then
-              echo "= $c@$V already published"; continue   # re-run after a partial publish
+          if [ "$PRIVATE" = true ]; then
+            # internal endpoints are set on the farm machines (runner .env), never in this public repo
+            REG="${INTERNAL_CARGO_REGISTRY:?not set on this runner}"
+            export CARGO_REGISTRIES_GARAGE49_INDEX="sparse+$REG/api/v1/crates/"
+            to=(--registry garage49); where=garage49
+          else
+            to=(); where=crates.io
+          fi
+          # is c@V served? crates.io: its API; internal: the sparse index file (path rule of the Cargo index)
+          served() {
+            if [ "$PRIVATE" = true ]; then
+              local n=${1,,} f
+              case ${#n} in 1) f=1/$n ;; 2) f=2/$n ;; 3) f=3/${n:0:1}/$n ;; *) f=${n:0:2}/${n:2:2}/$n ;; esac
+              curl -fsS "$REG/api/v1/crates/$f" 2>/dev/null | jq -e --arg v "$V" 'select(.vers == $v)' >/dev/null
+            else
+              curl -fsS -A "$UA" "https://crates.io/api/v1/crates/$1/$V" >/dev/null 2>&1
             fi
-            echo "publish $c@$V -> crates.io"
-            cargo publish -p "$c" --locked
-            # the next crate may depend on this one: wait until crates.io serves it
+          }
+          for c in $(echo "$CRATES" | jq -r '.[]'); do
+            if served "$c"; then echo "= $c@$V already published"; continue; fi   # re-run after a partial publish
+            echo "publish $c@$V -> $where"
+            cargo publish -p "$c" --locked "${to[@]}"
+            # the next crate may depend on this one: wait until the registry serves it
             ok=
             for wait in 10 10 20 20 30 30 60 60 60 60 120 120; do
-              curl -fsS -A "$UA" "https://crates.io/api/v1/crates/$c/$V" >/dev/null 2>&1 && { ok=1; break; }
+              served "$c" && { ok=1; break; }
               sleep "$wait"
             done
             [ -n "$ok" ] || { echo "::error::$c@$V not visible 10 minutes after publish; re-run on the tag to continue"; exit 1; }

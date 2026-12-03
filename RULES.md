@@ -176,7 +176,20 @@ installer fetching one asset verifies) and one `SHA256SUMS` listing them all.
 - crates.io can attach a trusted publisher only to an existing crate, so a new crate is first
   reserved by the Owner: a one-time placeholder `0.0.0` publish, yanked at once, and the trusted
   publisher (`<repo>`, workflow `build.yml`) registered; the build farm owner keeps the script for it.
-- A private crate has no registry yet; one is added when a project needs it.
+- A private crate goes to the internal Cargo registry on a release tag only, published by the farm
+  (the same `crates:` list; the shared workflow chooses the registry by the repository's visibility).
+  The registry is named `garage49`: a repository that publishes to it or depends on it declares it in
+  its own `.cargo/config.toml` (`[registries.garage49] index = "sparse+<internal URL>/api/v1/crates/"`;
+  the build farm owner gives the URL), and every crate of it there names it: `publish = ["garage49"]`
+  on the published crate, `registry = "garage49"` on each dependency, including a workspace path
+  dependency that is published too (with its `version`). Reading needs no credential; only the farm
+  can publish.
+- A published crate must build from its own directory: `cargo publish` packages only the crate's
+  directory, so nothing it compiles (`include_str!`, `include_bytes!`, `build.rs` inputs) may point
+  outside it.
+- A program never fetches another private repository's source during its build (no `git = ` dependency
+  on a private repository): every job's GitHub token reads only its own repository. It depends on the
+  published crate instead.
 
 ## Using it
 
