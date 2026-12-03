@@ -179,7 +179,8 @@ installer fetching one asset verifies) and one `SHA256SUMS` listing them all.
 - A private crate goes to the internal Cargo registry on a release tag only, published by the farm
   (the same `crates:` list; the shared workflow chooses the registry by the repository's visibility).
   The registry is named `garage49`: a repository that publishes to it or depends on it declares it in
-  its own `.cargo/config.toml` (`[registries.garage49] index = "sparse+<internal URL>/api/v1/crates/"`;
+  `.cargo/config.toml` at the repository root (`[registries.garage49] index = "sparse+<internal URL>/api/v1/crates/"`;
+  the shared workflow runs cargo from the root too, and cargo reads its configuration upwards from where it runs;
   the build farm owner gives the URL), and every crate of it there names it: `publish = ["garage49"]`
   on the published crate, `registry = "garage49"` on each dependency, including a workspace path
   dependency that is published too (with its `version`). Reading needs no credential; only the farm
